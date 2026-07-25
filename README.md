@@ -83,3 +83,4 @@ This removes the Lambda, API Gateway, and DynamoDB table — no leftover costs.
 Once you register a domain, come back and I'll add a custom domain mapping
 (ACM certificate + API Gateway custom domain + Route 53 alias record) on top
 of this same stack.
+# tool-inventory
