@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Create account · Tool Inventory</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page">
+    <div class="brand">
+      <div class="brand-mark">TI</div>
+      <div class="brand-name">Tool Inventory</div>
+    </div>
+
+    <div class="card">
+      <h1 class="title">Create account</h1>
+      <p class="subtitle">Set up access to your tool inventory.</p>
+
+      <div id="alert" class="alert alert-error"></div>
+
+      <form id="signupForm">
+        <div class="field">
+          <label for="email">Email</label>
+          <input type="email" id="email" required autocomplete="username">
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input type="password" id="password" required autocomplete="new-password" minlength="10">
+          <div class="hint">At least 10 characters, with uppercase, lowercase, a number, and a symbol.</div>
+        </div>
+        <div class="field">
+          <label for="confirmPassword">Confirm password</label>
+          <input type="password" id="confirmPassword" required autocomplete="new-password">
+        </div>
+        <button type="submit" class="btn" id="submitBtn">Create account</button>
+      </form>
+
+      <div class="links">
+        Already have an account? <a href="login.html">Sign in</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="auth.js"></script>
+  <script>
+    const form = document.getElementById("signupForm");
+    const alertBox = document.getElementById("alert");
+    const submitBtn = document.getElementById("submitBtn");
+
+    function showError(msg) {
+      alertBox.textContent = msg;
+      alertBox.className = "alert alert-error show";
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      alertBox.classList.remove("show");
+
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      const confirmPassword = document.getElementById("confirmPassword").value;
+
+      if (password !== confirmPassword) {
+        showError("Passwords don't match.");
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Creating…";
+
+      try {
+        await Auth.signUp(email, password);
+        window.location.href = `confirm.html?email=${encodeURIComponent(email)}`;
+      } catch (err) {
+        showError(err.message || "Could not create account.");
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Create account";
+      }
+    });
+  </script>
+</body>
+</html>

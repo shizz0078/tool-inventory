@@ -24,6 +24,19 @@ Resources:
   ToolInventoryHttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+          - x-api-key
+        AllowMethods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - OPTIONS
       Auth:
         Authorizers:
           ApiKeyAuthorizer:
@@ -34,7 +47,96 @@ Resources:
                 - x-api-key
             AuthorizerPayloadFormatVersion: "2.0"
             EnableSimpleResponses: true
-        DefaultAuthorizer: ApiKeyAuthorizer
+          CognitoAuthorizer:
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}"
+              audience:
+                - !Ref UserPoolClient
+            IdentitySource: "$request.header.Authorization"
+        DefaultAuthorizer: CognitoAuthorizer
+
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: tool-inventory-users
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: tool-inventory-web
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+
+  LoginAttemptsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: tool-login-attempts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: username
+          AttributeType: S
+      KeySchema:
+        - AttributeName: username
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  LoginFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: authLogin.handler
+      CodeUri: src/
+      Environment:
+        Variables:
+          USER_POOL_CLIENT_ID: !Ref UserPoolClient
+          LOCKOUT_TABLE_NAME: !Ref LoginAttemptsTable
+          MAX_ATTEMPTS: "5"
+          LOCKOUT_MINUTES: "15"
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LoginAttemptsTable
+        - Statement:
+            - Effect: Allow
+              Action: cognito-idp:InitiateAuth
+              Resource: !GetAtt UserPool.Arn
+      Events:
+        Login:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /auth/login
+            Method: POST
+            Auth:
+              Authorizer: NONE
 
   ApiKeyAuthorizerFunction:
     Type: AWS::Serverless::Function
@@ -105,9 +207,74 @@ Resources:
             Path: /tools/{id}
             Method: DELETE
 
+  ToolWishlistTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: tool-wishlist
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: itemId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: itemId
+          KeyType: HASH
+
+  ToolWishlistFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: wishlist.handler
+      CodeUri: src/
+      Environment:
+        Variables:
+          WISHLIST_TABLE_NAME: !Ref ToolWishlistTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ToolWishlistTable
+      Events:
+        ListWishlist:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /wishlist
+            Method: GET
+        GetWishlistItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /wishlist/{id}
+            Method: GET
+        CreateWishlistItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /wishlist
+            Method: POST
+        UpdateWishlistItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /wishlist/{id}
+            Method: PUT
+        DeleteWishlistItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /wishlist/{id}
+            Method: DELETE
+
 Outputs:
   ApiUrl:
     Description: Base URL of the Tool Inventory API
     Value: !Sub "https://${ToolInventoryHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
   TableName:
     Value: !Ref ToolInventoryTable
+  WishlistTableName:
+    Value: !Ref ToolWishlistTable
+  UserPoolId:
+    Description: Cognito User Pool ID (needed for frontend config.js)
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Description: Cognito App Client ID (needed for frontend config.js)
+    Value: !Ref UserPoolClient
+  Region:
+    Value: !Ref "AWS::Region"

@@ -1,0 +1,88 @@
+name: Deploy Tool Inventory
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+# Required for GitHub's OIDC token exchange with AWS — no stored AWS keys needed.
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy-backend:
+    runs-on: ubuntu-latest
+    outputs:
+      api-url: ${{ steps.outputs.outputs.api_url }}
+      region: ${{ steps.outputs.outputs.region }}
+      user-pool-client-id: ${{ steps.outputs.outputs.user_pool_client_id }}
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up SAM CLI
+        uses: aws-actions/setup-sam@v2
+
+      - name: Build
+        run: sam build
+
+      - name: Deploy
+        run: |
+          sam deploy \
+            --stack-name tool-inventory-poc \
+            --capabilities CAPABILITY_IAM \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --resolve-s3 \
+            --parameter-overrides ApiKeyValue=${{ secrets.API_KEY_VALUE }}
+
+      - name: Read stack outputs
+        id: outputs
+        run: |
+          API_URL=$(aws cloudformation describe-stacks --stack-name tool-inventory-poc \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)
+          REGION=$(aws cloudformation describe-stacks --stack-name tool-inventory-poc \
+            --query "Stacks[0].Outputs[?OutputKey=='Region'].OutputValue" --output text)
+          CLIENT_ID=$(aws cloudformation describe-stacks --stack-name tool-inventory-poc \
+            --query "Stacks[0].Outputs[?OutputKey=='UserPoolClientId'].OutputValue" --output text)
+          echo "api_url=$API_URL" >> "$GITHUB_OUTPUT"
+          echo "region=$REGION" >> "$GITHUB_OUTPUT"
+          echo "user_pool_client_id=$CLIENT_ID" >> "$GITHUB_OUTPUT"
+
+  deploy-frontend:
+    needs: deploy-backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Generate web/config.js from stack outputs
+        run: |
+          cat > web/config.js << EOF
+          const CONFIG = {
+            REGION: "${{ needs.deploy-backend.outputs.region }}",
+            USER_POOL_CLIENT_ID: "${{ needs.deploy-backend.outputs.user-pool-client-id }}",
+            API_URL: "${{ needs.deploy-backend.outputs.api-url }}",
+          };
+          EOF
+
+      - name: Sync to S3
+        run: aws s3 sync web/ s3://${{ vars.S3_BUCKET_NAME }} --delete

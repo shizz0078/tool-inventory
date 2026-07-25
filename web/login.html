@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sign in · Tool Inventory</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page">
+    <div class="brand">
+      <div class="brand-mark">TI</div>
+      <div class="brand-name">Tool Inventory</div>
+    </div>
+
+    <div class="card">
+      <h1 class="title">Sign in</h1>
+      <p class="subtitle">Access your tool inventory and wishlist.</p>
+
+      <div id="alert" class="alert alert-error"></div>
+
+      <form id="loginForm">
+        <div class="field">
+          <label for="email">Email</label>
+          <input type="email" id="email" required autocomplete="username">
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input type="password" id="password" required autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn" id="submitBtn">Sign in</button>
+      </form>
+
+      <div class="links">
+        <a href="forgot-password.html">Forgot password?</a>
+        &nbsp;·&nbsp;
+        <a href="signup.html">Create an account</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="auth.js"></script>
+  <script>
+    const form = document.getElementById("loginForm");
+    const alertBox = document.getElementById("alert");
+    const submitBtn = document.getElementById("submitBtn");
+
+    function showError(msg) {
+      alertBox.textContent = msg;
+      alertBox.classList.add("show");
+    }
+
+    // If already logged in, just go to the tools page
+    if (Auth.isLoggedIn()) {
+      window.location.href = "tools.html";
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      alertBox.classList.remove("show");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Signing in…";
+
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+
+      try {
+        await Auth.login(email, password);
+        window.location.href = "tools.html";
+      } catch (err) {
+        if (err.status === 423) {
+          showError(err.data?.error || "Account temporarily locked. Try again later.");
+        } else if (err.status === 401) {
+          const remaining = err.data?.attemptsRemaining;
+          showError(
+            remaining !== undefined
+              ? `Invalid email or password. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining before lockout.`
+              : "Invalid email or password."
+          );
+        } else {
+          showError(err.message || "Something went wrong. Please try again.");
+        }
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Sign in";
+      }
+    });
+  </script>
+</body>
+</html>

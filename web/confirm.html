@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Verify email · Tool Inventory</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="page">
+    <div class="brand">
+      <div class="brand-mark">TI</div>
+      <div class="brand-name">Tool Inventory</div>
+    </div>
+
+    <div class="card">
+      <h1 class="title">Verify your email</h1>
+      <p class="subtitle" id="subtitle">Enter the code we sent to your email.</p>
+
+      <div id="alert" class="alert alert-error"></div>
+      <div id="successAlert" class="alert alert-success"></div>
+
+      <form id="confirmForm">
+        <div class="field">
+          <label for="email">Email</label>
+          <input type="email" id="email" required autocomplete="username">
+        </div>
+        <div class="field">
+          <label for="code">Verification code</label>
+          <input type="text" id="code" required autocomplete="one-time-code" inputmode="numeric">
+        </div>
+        <button type="submit" class="btn" id="submitBtn">Verify</button>
+      </form>
+
+      <div class="links">
+        Didn't get a code? <a href="#" id="resendLink">Resend</a>
+        &nbsp;·&nbsp;
+        <a href="login.html">Back to sign in</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="auth.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const prefillEmail = params.get("email");
+    if (prefillEmail) document.getElementById("email").value = prefillEmail;
+
+    const form = document.getElementById("confirmForm");
+    const alertBox = document.getElementById("alert");
+    const successBox = document.getElementById("successAlert");
+    const submitBtn = document.getElementById("submitBtn");
+
+    function showError(msg) {
+      successBox.classList.remove("show");
+      alertBox.textContent = msg;
+      alertBox.classList.add("show");
+    }
+    function showSuccess(msg) {
+      alertBox.classList.remove("show");
+      successBox.textContent = msg;
+      successBox.classList.add("show");
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      alertBox.classList.remove("show");
+      successBox.classList.remove("show");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Verifying…";
+
+      const email = document.getElementById("email").value;
+      const code = document.getElementById("code").value.trim();
+
+      try {
+        await Auth.confirmSignUp(email, code);
+        showSuccess("Email verified. Redirecting to sign in…");
+        setTimeout(() => (window.location.href = "login.html"), 1200);
+      } catch (err) {
+        showError(err.message || "Could not verify code.");
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Verify";
+      }
+    });
+
+    document.getElementById("resendLink").addEventListener("click", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("email").value;
+      if (!email) {
+        showError("Enter your email first.");
+        return;
+      }
+      try {
+        await Auth.resendConfirmationCode(email);
+        showSuccess("A new code was sent.");
+      } catch (err) {
+        showError(err.message || "Could not resend code.");
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tools · Tool Inventory</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <div class="brand" style="margin-bottom:0;">
+        <div class="brand-mark">TI</div>
+        <div class="brand-name">Tool Inventory</div>
+      </div>
+      <div style="display:flex; align-items:center; gap:14px;">
+        <span class="user-email" id="userEmail"></span>
+        <span class="logout-link" id="logoutBtn">Sign out</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="page wide">
+    <div class="tabs">
+      <button class="tab active" id="tabInventory">Inventory</button>
+      <button class="tab" id="tabWishlist">Wishlist</button>
+    </div>
+
+    <div class="toolbar">
+      <div id="alert" class="alert alert-error" style="margin-bottom:0;"></div>
+      <button class="add-btn" id="addBtn">+ Add tool</button>
+    </div>
+
+    <div id="listContainer"></div>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal">
+      <h2 id="modalTitle">Add tool</h2>
+      <div id="modalAlert" class="alert alert-error"></div>
+      <form id="itemForm"></form>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="auth.js"></script>
+  <script>
+    Auth.requireAuth();
+    document.getElementById("userEmail").textContent = Auth.getUserEmail();
+    document.getElementById("logoutBtn").addEventListener("click", Auth.logout);
+
+    const CATEGORIES = ["drill","saw","blade","drill-attachment","bits","drill-bits","sockets","wrench","ratchet","electrical","general"];
+
+    let activeTab = "inventory"; // "inventory" | "wishlist"
+    let editingId = null;
+
+    const tabInventory = document.getElementById("tabInventory");
+    const tabWishlist = document.getElementById("tabWishlist");
+    const listContainer = document.getElementById("listContainer");
+    const alertBox = document.getElementById("alert");
+    const modalBackdrop = document.getElementById("modalBackdrop");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalAlert = document.getElementById("modalAlert");
+    const itemForm = document.getElementById("itemForm");
+
+    function showError(msg) {
+      alertBox.textContent = msg;
+      alertBox.classList.add("show");
+    }
+    function clearError() {
+      alertBox.classList.remove("show");
+    }
+
+    function switchTab(tab) {
+      activeTab = tab;
+      tabInventory.classList.toggle("active", tab === "inventory");
+      tabWishlist.classList.toggle("active", tab === "wishlist");
+      loadList();
+    }
+    tabInventory.addEventListener("click", () => switchTab("inventory"));
+    tabWishlist.addEventListener("click", () => switchTab("wishlist"));
+
+    async function loadList() {
+      clearError();
+      listContainer.innerHTML = '<div class="spinner">Loading…</div>';
+      try {
+        const path = activeTab === "inventory" ? "/tools" : "/wishlist";
+        const items = await apiFetch(path);
+        renderList(items || []);
+      } catch (err) {
+        listContainer.innerHTML = "";
+        showError(err.message || "Could not load items.");
+      }
+    }
+
+    function renderList(items) {
+      if (items.length === 0) {
+        listContainer.innerHTML = `<div class="empty-state">Nothing here yet. Click "+ Add tool" to get started.</div>`;
+        return;
+      }
+      listContainer.innerHTML = `<div class="item-grid">${items.map(renderCard).join("")}</div>`;
+      items.forEach((item) => {
+        const id = activeTab === "inventory" ? item.toolId : item.itemId;
+        document.getElementById(`edit-${id}`).addEventListener("click", () => openModal(item));
+        document.getElementById(`del-${id}`).addEventListener("click", () => deleteItem(id));
+      });
+    }
+
+    function renderCard(item) {
+      if (activeTab === "inventory") {
+        return `
+          <div class="item-card">
+            <span class="badge">${escapeHtml(item.category || "general")}</span>
+            <h3>${escapeHtml(item.name)}</h3>
+            <div class="item-meta">
+              Qty ${escapeHtml(String(item.quantity ?? "—"))} · ${escapeHtml(item.location || "no location")}<br>
+              Condition: ${escapeHtml(item.condition || "unknown")}
+            </div>
+            <div class="item-actions">
+              <button id="edit-${item.toolId}">Edit</button>
+              <button id="del-${item.toolId}">Delete</button>
+            </div>
+          </div>`;
+      }
+      const price = item.currentPrice != null ? `$${Number(item.currentPrice).toFixed(2)}` : "—";
+      return `
+        <div class="item-card">
+          <span class="badge">${escapeHtml(item.category || "general")}</span>
+          <h3>${escapeHtml(item.toolName)}</h3>
+          <div class="item-meta">
+            ${escapeHtml(item.brand || "")} ${escapeHtml(item.model || "")}<br>
+            Price watched: ${price}
+            ${item.notes ? `<br>${escapeHtml(item.notes)}` : ""}
+          </div>
+          <div class="item-actions">
+            <button id="edit-${item.itemId}">Edit</button>
+            <button id="del-${item.itemId}">Delete</button>
+          </div>
+        </div>`;
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement("div");
+      div.textContent = str ?? "";
+      return div.innerHTML;
+    }
+
+    // ---------- Modal ----------
+    document.getElementById("addBtn").addEventListener("click", () => openModal(null));
+    modalBackdrop.addEventListener("click", (e) => {
+      if (e.target === modalBackdrop) closeModal();
+    });
+
+    function openModal(item) {
+      editingId = item ? (activeTab === "inventory" ? item.toolId : item.itemId) : null;
+      modalTitle.textContent = item ? "Edit tool" : "Add tool";
+      modalAlert.classList.remove("show");
+      itemForm.innerHTML = activeTab === "inventory" ? inventoryFormHtml(item) : wishlistFormHtml(item);
+      modalBackdrop.classList.add("show");
+      itemForm.onsubmit = handleModalSubmit;
+    }
+    function closeModal() {
+      modalBackdrop.classList.remove("show");
+      editingId = null;
+    }
+
+    function inventoryFormHtml(item) {
+      return `
+        <div class="field"><label>Name</label><input type="text" id="f_name" required value="${item ? escapeHtml(item.name) : ""}"></div>
+        <div class="field"><label>Category</label><input type="text" id="f_category" value="${item ? escapeHtml(item.category) : ""}" placeholder="power tools"></div>
+        <div class="field"><label>Quantity</label><input type="number" id="f_quantity" value="${item ? item.quantity : 1}"></div>
+        <div class="field"><label>Location</label><input type="text" id="f_location" value="${item ? escapeHtml(item.location) : ""}" placeholder="garage shelf 3"></div>
+        <div class="field"><label>Condition</label><input type="text" id="f_condition" value="${item ? escapeHtml(item.condition) : ""}" placeholder="good"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn">${item ? "Save changes" : "Add tool"}</button>
+        </div>`;
+    }
+
+    function wishlistFormHtml(item) {
+      const opts = CATEGORIES.map(c => `<option value="${c}" ${item && item.category === c ? "selected" : ""}>${c}</option>`).join("");
+      return `
+        <div class="field"><label>Tool name</label><input type="text" id="f_toolName" required value="${item ? escapeHtml(item.toolName) : ""}"></div>
+        <div class="field"><label>Brand</label><input type="text" id="f_brand" value="${item ? escapeHtml(item.brand) : ""}"></div>
+        <div class="field"><label>Model</label><input type="text" id="f_model" value="${item ? escapeHtml(item.model) : ""}"></div>
+        <div class="field"><label>Current price</label><input type="number" step="0.01" id="f_currentPrice" value="${item && item.currentPrice != null ? item.currentPrice : ""}"></div>
+        <div class="field"><label>Category</label><select id="f_category">${opts}</select></div>
+        <div class="field"><label>Watch URLs (one per line)</label><textarea id="f_watchUrls">${item ? (item.watchUrls || []).join("\n") : ""}</textarea></div>
+        <div class="field"><label>YouTube review URLs (one per line)</label><textarea id="f_youtubeReviewUrls">${item ? (item.youtubeReviewUrls || []).join("\n") : ""}</textarea></div>
+        <div class="field"><label>Review website URLs (one per line)</label><textarea id="f_reviewWebsites">${item ? (item.reviewWebsites || []).join("\n") : ""}</textarea></div>
+        <div class="field"><label>Notes</label><textarea id="f_notes">${item ? escapeHtml(item.notes) : ""}</textarea></div>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn">${item ? "Save changes" : "Add to wishlist"}</button>
+        </div>`;
+    }
+
+    function linesToArray(val) {
+      return val.split("\n").map(s => s.trim()).filter(Boolean);
+    }
+
+    async function handleModalSubmit(e) {
+      e.preventDefault();
+      modalAlert.classList.remove("show");
+      const submitBtn = e.target.querySelector("button[type=submit]");
+      submitBtn.disabled = true;
+
+      try {
+        let payload;
+        if (activeTab === "inventory") {
+          payload = {
+            name: document.getElementById("f_name").value,
+            category: document.getElementById("f_category").value,
+            quantity: Number(document.getElementById("f_quantity").value) || 0,
+            location: document.getElementById("f_location").value,
+            condition: document.getElementById("f_condition").value,
+          };
+        } else {
+          payload = {
+            toolName: document.getElementById("f_toolName").value,
+            brand: document.getElementById("f_brand").value,
+            model: document.getElementById("f_model").value,
+            currentPrice: document.getElementById("f_currentPrice").value
+              ? Number(document.getElementById("f_currentPrice").value)
+              : null,
+            category: document.getElementById("f_category").value,
+            watchUrls: linesToArray(document.getElementById("f_watchUrls").value),
+            youtubeReviewUrls: linesToArray(document.getElementById("f_youtubeReviewUrls").value),
+            reviewWebsites: linesToArray(document.getElementById("f_reviewWebsites").value),
+            notes: document.getElementById("f_notes").value,
+          };
+        }
+
+        const base = activeTab === "inventory" ? "/tools" : "/wishlist";
+        if (editingId) {
+          await apiFetch(`${base}/${editingId}`, { method: "PUT", body: JSON.stringify(payload) });
+        } else {
+          await apiFetch(base, { method: "POST", body: JSON.stringify(payload) });
+        }
+        closeModal();
+        loadList();
+      } catch (err) {
+        modalAlert.textContent = err.message || "Could not save item.";
+        modalAlert.classList.add("show");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    }
+
+    async function deleteItem(id) {
+      if (!confirm("Delete this item?")) return;
+      try {
+        const base = activeTab === "inventory" ? "/tools" : "/wishlist";
+        await apiFetch(`${base}/${id}`, { method: "DELETE" });
+        loadList();
+      } catch (err) {
+        showError(err.message || "Could not delete item.");
+      }
+    }
+
+    // expose for inline onclick in dynamically-built form
+    window.closeModal = closeModal;
+
+    loadList();
+  </script>
+</body>
+</html>
