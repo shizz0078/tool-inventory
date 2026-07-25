@@ -1,0 +1,113 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Tool Inventory POC - Lambda + API Gateway (HTTP API) + DynamoDB
+
+Parameters:
+  ApiKeyValue:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: >
+      Shared secret clients must send as the x-api-key header.
+      Generate one with: openssl rand -hex 24
+
+Globals:
+  Function:
+    Timeout: 10
+    Runtime: nodejs20.x
+    MemorySize: 128
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref ToolInventoryTable
+
+Resources:
+  ToolInventoryHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Auth:
+        Authorizers:
+          ApiKeyAuthorizer:
+            FunctionArn: !GetAtt ApiKeyAuthorizerFunction.Arn
+            FunctionPayloadType: REQUEST
+            Identity:
+              Headers:
+                - x-api-key
+            AuthorizerPayloadFormatVersion: "2.0"
+            EnableSimpleResponses: true
+        DefaultAuthorizer: ApiKeyAuthorizer
+
+  ApiKeyAuthorizerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: authorizer.handler
+      CodeUri: src/
+      Environment:
+        Variables:
+          API_KEY: !Ref ApiKeyValue
+
+  ApiKeyAuthorizerPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ApiKeyAuthorizerFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${ToolInventoryHttpApi}/*"
+
+  ToolInventoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: tool-inventory
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: toolId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: toolId
+          KeyType: HASH
+
+  ToolInventoryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: index.handler
+      CodeUri: src/
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ToolInventoryTable
+      Events:
+        ListTools:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /tools
+            Method: GET
+        GetTool:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /tools/{id}
+            Method: GET
+        CreateTool:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /tools
+            Method: POST
+        UpdateTool:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /tools/{id}
+            Method: PUT
+        DeleteTool:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ToolInventoryHttpApi
+            Path: /tools/{id}
+            Method: DELETE
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the Tool Inventory API
+    Value: !Sub "https://${ToolInventoryHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  TableName:
+    Value: !Ref ToolInventoryTable
